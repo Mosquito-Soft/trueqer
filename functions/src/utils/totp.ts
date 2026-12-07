@@ -45,10 +45,12 @@ export class TotpService {
     const currentMs = Date.now();
     const windowOffsets = [-1, 0, 1]; // +/- 30 seconds drift tolerance
 
+    const providedBuf = Buffer.from(token);
     for (const offset of windowOffsets) {
       const checkTimestamp = currentMs + offset * this.STEP_SECONDS * 1000;
       const expectedToken = this.generateToken(secret, checkTimestamp);
-      if (crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expectedToken))) {
+      const expectedBuf = Buffer.from(expectedToken);
+      if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
         return true;
       }
     }

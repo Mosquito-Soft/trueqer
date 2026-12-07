@@ -1,7 +1,11 @@
 node_modules
 dist
 .git
+.github
 .dart_tool
 mobile
 .env
+.env.*
+!.env.example
 rules.txt
+*.log

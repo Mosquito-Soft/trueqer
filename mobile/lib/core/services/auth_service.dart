@@ -11,6 +11,8 @@ class AuthService {
 
   final GoogleSignIn _googleSignIn = GoogleSignIn(
     scopes: ['email', 'profile'],
+    serverClientId:
+        '272721830059-aupp8o9l1tk06qo73mlh1jc6to5040u6.apps.googleusercontent.com',
   );
 
   /// Current authenticated Trueqer user data in memory

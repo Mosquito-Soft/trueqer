@@ -28,17 +28,19 @@ class ApiClient {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          // Attach Firebase OAuth2 / ID Token
-          try {
-            final user = FirebaseAuth.instance.currentUser;
-            if (user != null) {
-              final token = await user.getIdToken();
-              if (token != null) {
-                options.headers['Authorization'] = 'Bearer $token';
+          // Attach Firebase OAuth2 / ID Token only if AuthService has not already attached a Gateway JWT
+          if (!options.headers.containsKey('Authorization')) {
+            try {
+              final user = FirebaseAuth.instance.currentUser;
+              if (user != null) {
+                final token = await user.getIdToken();
+                if (token != null) {
+                  options.headers['Authorization'] = 'Bearer $token';
+                }
               }
+            } catch (e) {
+              debugPrint('[ApiClient] Error fetching auth token: $e');
             }
-          } catch (e) {
-            debugPrint('[ApiClient] Error fetching auth token: $e');
           }
           return handler.next(options);
         },
@@ -53,11 +55,16 @@ class ApiClient {
   }
 
   static String _getBaseUrl() {
-    if (kReleaseMode) {
-      return 'https://us-central1-trueqer-app.cloudfunctions.net/api';
+    const definedUrl = String.fromEnvironment('API_BASE_URL');
+    if (definedUrl.isNotEmpty) {
+      return definedUrl;
     }
 
-    // In debug mode, default to local Prism Mock Server or local emulator:
+    if (kReleaseMode) {
+      return 'https://api.trueqer.com';
+    }
+
+    // In debug mode, default to local Prism Mock Server:
     if (!kIsWeb && Platform.isAndroid) {
       return 'http://10.0.2.2:4010'; // Android emulator to host machine
     } else {
