@@ -39,7 +39,9 @@ jobs:
 
       - name: Install Flutter dependencies
         working-directory: mobile
-        run: flutter pub get
+        run: |
+          flutter pub get
+          flutter pub upgrade google_sign_in_android
 
       - name: Run Flutter static analysis
         working-directory: mobile

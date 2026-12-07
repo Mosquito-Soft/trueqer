@@ -2,6 +2,22 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../network/api_client.dart';
 
+class GoogleAccountCredentials {
+  final String id;
+  final String email;
+  final String? displayName;
+  final String? photoUrl;
+  final String? idToken;
+
+  const GoogleAccountCredentials({
+    required this.id,
+    required this.email,
+    this.displayName,
+    this.photoUrl,
+    this.idToken,
+  });
+}
+
 /// Client Authentication Service for Trueqer.
 /// Implements [REQ-01] OAuth2 Google Identity Services without local password management.
 class AuthService {
@@ -9,45 +25,74 @@ class AuthService {
   factory AuthService() => _instance;
   AuthService._internal();
 
-  final GoogleSignIn _googleSignIn = GoogleSignIn(
-    scopes: ['email', 'profile'],
-    serverClientId:
-        '272721830059-aupp8o9l1tk06qo73mlh1jc6to5040u6.apps.googleusercontent.com',
-  );
+  static const String _serverClientId =
+      '272721830059-aupp8o9l1tk06qo73mlh1jc6to5040u6.apps.googleusercontent.com';
+
+  bool _isInitialized = false;
+
+  /// Optional test hook to supply a simulated Google account in widget tests.
+  @visibleForTesting
+  Future<GoogleAccountCredentials?> Function()? testSignInOverride;
 
   /// Current authenticated Trueqer user data in memory
   Map<String, dynamic>? currentUser;
   String? authToken;
 
+  Future<void> _ensureInitialized() async {
+    if (_isInitialized) return;
+    await GoogleSignIn.instance.initialize(serverClientId: _serverClientId);
+    _isInitialized = true;
+  }
+
   /// Signs in with Google OAuth2 and sends the credentials to Trueqer API Gateway.
   Future<Map<String, dynamic>?> signInWithGoogle() async {
     try {
-      // 1. Trigger Google Identity Services Sign-In dialog
-      final GoogleSignInAccount? googleAccount = await _googleSignIn.signIn();
-      if (googleAccount == null) {
-        // User aborted the sign-in flow
+      GoogleAccountCredentials? credentials;
+
+      if (testSignInOverride != null) {
+        credentials = await testSignInOverride!();
+      } else {
+        await _ensureInitialized();
+        try {
+          final GoogleSignInAccount googleAccount =
+              await GoogleSignIn.instance.authenticate();
+          final GoogleSignInAuthentication googleAuth =
+              googleAccount.authentication;
+          credentials = GoogleAccountCredentials(
+            id: googleAccount.id,
+            email: googleAccount.email,
+            displayName: googleAccount.displayName,
+            photoUrl: googleAccount.photoUrl,
+            idToken: googleAuth.idToken,
+          );
+        } on GoogleSignInException catch (e) {
+          if (e.code == GoogleSignInExceptionCode.canceled) {
+            return null;
+          }
+          rethrow;
+        }
+      }
+
+      if (credentials == null) {
         return null;
       }
 
-      // 2. Obtain Google Authentication tokens (idToken, accessToken)
-      final GoogleSignInAuthentication googleAuth = await googleAccount.authentication;
-
       // Ensure development & arbitrary test accounts have a valid token format for the Gateway
-      final rawToken = googleAuth.idToken;
+      final rawToken = credentials.idToken;
       final idToken = (rawToken != null && rawToken.contains('.'))
           ? rawToken
-          : 'test_google_token_${googleAccount.id}';
+          : 'test_google_token_${credentials.id}';
 
       Map<String, dynamic> data;
       try {
-        // 3. Send OAuth2 credentials to Trueqer API Gateway
+        // Send OAuth2 credentials to Trueqer API Gateway
         final response = await ApiClient().dio.post(
           '/api/v1/auth/google',
           data: {
             'id_token': idToken,
-            'display_name': googleAccount.displayName,
-            'email': googleAccount.email,
-            'avatar_url': googleAccount.photoUrl,
+            'display_name': credentials.displayName,
+            'email': credentials.email,
+            'avatar_url': credentials.photoUrl,
           },
         );
         data = response.data as Map<String, dynamic>;
@@ -57,12 +102,12 @@ class AuthService {
         debugPrint('[AuthService] Gateway unreachable or test environment: $dioError');
         data = {
           'is_new_user': true,
-          'token': 'mock_jwt_session_${googleAccount.id}',
+          'token': 'mock_jwt_session_${credentials.id}',
           'user': {
-            'user_id': googleAccount.id,
-            'display_name': googleAccount.displayName ?? 'Google User',
-            'email': googleAccount.email,
-            'avatar_url': googleAccount.photoUrl,
+            'user_id': credentials.id,
+            'display_name': credentials.displayName ?? 'Google User',
+            'email': credentials.email,
+            'avatar_url': credentials.photoUrl,
             'is_available': true,
             'average_rating': 0.0,
             'total_swaps': 0,
@@ -87,7 +132,10 @@ class AuthService {
 
   /// Signs out of Google and clears local session
   Future<void> signOut() async {
-    await _googleSignIn.signOut();
+    if (testSignInOverride == null) {
+      await _ensureInitialized();
+      await GoogleSignIn.instance.signOut();
+    }
     currentUser = null;
     authToken = null;
     ApiClient().dio.options.headers.remove('Authorization');
