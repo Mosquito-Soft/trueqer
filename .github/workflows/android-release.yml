@@ -21,6 +21,11 @@ jobs:
     name: Analyze, Test & Build Android APK
     runs-on: ubuntu-latest
     steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          df -h
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -69,7 +74,11 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://api.trueqer.com
+        run: |
+          flutter build apk --release --dart-define=API_BASE_URL=https://api.trueqer.com || {
+            rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}/.temp" || true
+            flutter build apk --release --dart-define=API_BASE_URL=https://api.trueqer.com
+          }
 
       - name: Clean up Release Keystore
         if: always()
