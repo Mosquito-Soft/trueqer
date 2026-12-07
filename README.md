@@ -1,61 +1,103 @@
-# Trueqer (Community Skill Swap)
+# Trueqer
 
-A peer-to-peer two-sided market platform for exchanging skills and knowledge without monetary transactions.
-
----
-
-## Architecture & Monorepo Overview
-
-Trueqer is structured as a unified monorepo following strict separation of concerns and the **"Dumb Client" principle**:
-
-- **[`mobile/`](./mobile/)**: Presentation layer built in Flutter for Android 10+ and iOS 15+. Operates with zero direct database connections.
-- **[`functions/`](./functions/)**: Serverless API Gateway deployed with Node.js and TypeScript on Firebase Cloud Functions. Owns business logic, finite state machines, and ACID transactions.
-- **[`database/`](./database/)**: MySQL 8.0 DDL schema, indexes (Uber H3 geocells), and GDPR cascade deletion scripts.
-- **[`docs/`](./docs/)**: OpenAPI 3.0.3 contract specifications, architectural diagrams, and developer integration guides.
+Trueqer is a peer-to-peer skill swap platform designed for exchanging knowledge and practical skills directly without monetary transactions.
 
 ---
 
-## Documentation Quick Links
+## Mobile Application Download (Android)
 
-| Document | Description |
-| :--- | :--- |
-| **[Flutter & OpenAPI Integration Guide](./docs/FLUTTER_OPENAPI_GUIDE.md)** | Step-by-step onboarding for the mobile team (OpenAPI, Prism mock, Dart codegen). |
-| **[Git Branching & Mobile Integration Guide](./docs/GIT_AND_MOBILE_WORKFLOW.md)** | `main` / `dev` / `feature/*` workflow and instructions to import Flutter code into `/mobile`. |
-| **[System Architecture & Data Model](./docs/ARCHITECTURE_OVERVIEW.md)** | System diagrams, MySQL ERD, H3 privacy model, and security isolation matrix. |
-| **[OpenAPI 3.0.3 Contract (`openapi.yaml`)](./docs/api/openapi.yaml)** | Source of truth for all endpoints, request/response schemas, and error models. |
+The latest Android release APK is built automatically on every push to `main` and published under GitHub Releases:
+
+- **Download APK (Latest Release):** [trueqer-android.apk](https://github.com/Mosquito-Soft/trueqer/releases/latest/download/trueqer-android.apk)
+- **All Releases:** [GitHub Releases](https://github.com/Mosquito-Soft/trueqer/releases)
+
+Minimum supported version: Android 10+. To install from the APK directly, enable installation from unknown sources on your device when prompted.
 
 ---
 
-## Quickstart
+## Architecture & Monorepo Structure
 
-### 1. Run Local Prism Mock Server (For Flutter UI Development)
-Allows the Flutter team to build and test screens against realistic mocked responses immediately:
-```bash
-npm run mock:api
+Trueqer follows a strict separation of concerns and the "Dumb Client" principle: all state transitions, geospatial privacy truncation, and ACID persistence are enforced by the API Gateway.
+
 ```
-- Android Emulator endpoint: `http://10.0.2.2:4010`
-- iOS Simulator endpoint: `http://127.0.0.1:4010`
+trueqer/
+├── mobile/                   # Flutter client application (Android / iOS)
+├── functions/                # Node.js + TypeScript Express API Gateway
+├── database/                 # MySQL 8.0 DDL schema and seed data
+├── docs/                     # OpenAPI 3.0.3 contract and architecture docs
+├── .github/workflows/        # CI/CD pipelines (GHCR backend image & Android APK)
+├── Dockerfile                # Multi-stage backend image (dev & production runner)
+├── docker-compose.yml        # Local development stack (MySQL + hot-reload API)
+└── docker-compose.prod.yml   # Production stack (GHCR image + MySQL 8.0)
+```
 
-### 2. Validate OpenAPI Contract
+---
+
+## Production Infrastructure & Endpoints
+
+- **Production API Gateway:** `https://api.trueqer.com` (routed via Cloudflare Tunnel to the containerized API Gateway)
+- **Health Check:** `GET https://api.trueqer.com/health`
+- **Container Image:** `ghcr.io/mosquito-soft/trueqer-api:latest`
+
+---
+
+## Local Development
+
+### Prerequisites
+
+- Node.js 22+
+- Docker & Docker Compose (for local MySQL + API Gateway)
+- Flutter SDK (`>=3.44.0`) / Dart (`^3.13.5`) for mobile builds
+
+### 1. Run Backend + MySQL Locally
+
 ```bash
+docker compose up --build -d
+```
+
+The API Gateway listens on `http://127.0.0.1:5001` (or `http://10.0.2.2:5001` from the Android emulator).
+
+### 2. Run Without Docker (API Only or OpenAPI Mock)
+
+```bash
+npm ci
+npm run typecheck
+npm run build
 npm run validate:openapi
 ```
 
-### 3. Generate TypeScript Types from OpenAPI
+To run the Prism mock server from the OpenAPI contract:
+
 ```bash
-npm run generate:types
+npm run mock:api
 ```
 
-### 4. Start Serverless API Gateway Locally
+### 3. Run Mobile App
+
 ```bash
-npm run dev
+cd mobile
+flutter pub get
+flutter test
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5001
 ```
+
+Release builds default to `https://api.trueqer.com`.
 
 ---
 
-## Git Workflow Summary
+## CI/CD Pipelines
 
-1. Always branch off `dev`: `git checkout -b feature/<task-name> dev`
-2. Never commit directly to `main` or `dev`.
-3. Submit Pull Requests targeting `dev`.
-4. CI runs automated tests on PR before merging.
+- **Backend GHCR (`.github/workflows/backend-ghcr.yml`):** On every push to `main` touching backend files, runs typecheck, TypeScript build, and OpenAPI lint, then builds and pushes `ghcr.io/mosquito-soft/trueqer-api:latest` and `sha-<commit>`.
+- **Android APK Release (`.github/workflows/android-release.yml`):** On every push to `main` touching `mobile/` (or manual dispatch), runs `flutter analyze`, `flutter test`, builds `app-release.apk`, and publishes `trueqer-android.apk` to the latest GitHub Release.
+- **Backend CI (`.github/workflows/backend-ci.yml`):** Validates pull requests targeting `main` or `dev`.
+
+---
+
+## Documentation
+
+| Document | Description |
+| :--- | :--- |
+| [OpenAPI 3.0.3 Contract](./docs/api/openapi.yaml) | Authoritative API specification, payloads, and error schemas. |
+| [System Architecture & Data Model](./docs/ARCHITECTURE_OVERVIEW.md) | Relational schema, Uber H3 privacy model, and swap state machine. |
+| [Flutter & OpenAPI Integration Guide](./docs/FLUTTER_OPENAPI_GUIDE.md) | Client integration instructions, Prism mock usage, and endpoint flows. |
+| [Git Branching & Workflow Guide](./docs/GIT_AND_MOBILE_WORKFLOW.md) | Repository branching conventions and integration checklist. |

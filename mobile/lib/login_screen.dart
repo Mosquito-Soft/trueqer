@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'signup_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'core/services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -19,6 +20,45 @@ class _LoginScreenState extends State<LoginScreen>
   bool _isLampOn = true; // Controls the light beam & illumination state
   bool _rememberMe = false; // Controls Remember Me checkbox state
   bool _isLoading = false; // Firebase loading state
+  bool _isGoogleLoading = false; // Google OAuth2 loading state
+
+  Future<void> _handleGoogleSignIn() async {
+    setState(() {
+      _isGoogleLoading = true;
+    });
+
+    try {
+      final authResult = await AuthService().signInWithGoogle();
+      if (authResult == null) return;
+
+      if (!mounted) return;
+      final user = authResult['user'] as Map<String, dynamic>?;
+      final displayName = user?['display_name'] ?? 'Trueqer User';
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Welcome, $displayName! Signed in with Google.'),
+          backgroundColor: Colors.teal,
+        ),
+      );
+
+      Navigator.pushReplacementNamed(context, '/profile');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Google Sign-In failed: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isGoogleLoading = false;
+        });
+      }
+    }
+  }
 
   late AnimationController _switchController;
   late Animation<double> _cordAnimation;
@@ -63,7 +103,6 @@ class _LoginScreenState extends State<LoginScreen>
       );
       return;
     } 
-    // 2. If we reach here, email is valid, so call Firebase!
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
       
@@ -85,53 +124,54 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
 
+  // --- Standard Email/Password Login --- //
   Future<void> _handleLogin() async {
-  if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) return;
 
-  setState(() {
-    _isLoading = true;
-  });
+    setState(() {
+      _isLoading = true;
+    });
 
-  try {
-    await FirebaseAuth.instance.signInWithEmailAndPassword(
-      email: _emailController.text.trim(),
-      password: _passwordController.text.trim(),
-    );
+    try {
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text.trim(),
+      );
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Logging in... Welcome back to Trueqer!'),
-        backgroundColor: Colors.teal,
-      ),
-    );
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Logging in... Welcome back to Trueqer!'),
+          backgroundColor: Colors.teal,
+        ),
+      );
 
-    Navigator.pushReplacementNamed(context, '/profile');
-  } on FirebaseAuthException catch (e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(e.message ?? 'Login failed. Please check your credentials.'),
-        backgroundColor: Colors.redAccent,
-      ),
-    );
-  } catch (e) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('An unexpected error occurred: $e'),
-        backgroundColor: Colors.redAccent,
-      ),
-    );
-  } finally {
-    if (mounted) {
-      setState(() {
-        _isLoading = false;
-      });
+      Navigator.pushReplacementNamed(context, '/foryou');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message ?? 'Login failed. Please check your credentials.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('An unexpected error occurred: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
-}
 
   @override
   Widget build(BuildContext context) {
@@ -369,7 +409,7 @@ class _LoginScreenState extends State<LoginScreen>
 
                             // Sign In Button
                             ElevatedButton(
-                              onPressed: _isLoading ? null : _handleLogin, //This disables the button while is loading
+                              onPressed: _isLoading ? null : _handleLogin,
                               style: ElevatedButton.styleFrom(
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 16),
@@ -381,21 +421,65 @@ class _LoginScreenState extends State<LoginScreen>
                                 elevation: 6,
                               ),
                               child: _isLoading
-                                ? const SizedBox(
-                                  height: 20,
-                                  width: 20,
-                                  child: CircularProgressIndicator(
-                                  color: Colors.white,
-                                  strokeWidth: 2,
+                                  ? const SizedBox(
+                                      height: 20,
+                                      width: 20,
+                                      child: CircularProgressIndicator(
+                                        color: Colors.white,
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Text(
+                                      'SIGN IN',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 1.2,
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(child: Divider(color: Colors.white24)),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  child: Text(
+                                    'OR',
+                                    style: TextStyle(color: Colors.grey.shade400, fontSize: 12, fontWeight: FontWeight.bold),
+                                  ),
                                 ),
-                              )
-                              : const Text(
-                                'SIGN IN',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.2,
+                                Expanded(child: Divider(color: Colors.white24)),
+                              ],
+                            ),
+                            const SizedBox(height: 16),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: Colors.white38),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  backgroundColor: Colors.white.withValues(alpha: 0.05),
                                 ),
+                                icon: _isGoogleLoading
+                                    ? const SizedBox(
+                                        height: 18,
+                                        width: 18,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.amberAccent),
+                                      )
+                                    : const Icon(Icons.g_mobiledata, color: Colors.amberAccent, size: 30),
+                                label: const Text(
+                                  'Continue with Google',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                onPressed: _isGoogleLoading ? null : _handleGoogleSignIn,
                               ),
                             ),
                           ],
@@ -520,7 +604,7 @@ class _LoginScreenState extends State<LoginScreen>
 
 class LightBeamPainter extends CustomPainter {
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas sizeCanvas, Size size) {
     final paint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
@@ -538,7 +622,7 @@ class LightBeamPainter extends CustomPainter {
       ..lineTo(-100, size.height)
       ..close();
 
-    canvas.drawPath(path, paint);
+    sizeCanvas.drawPath(path, paint);
   }
 
   @override

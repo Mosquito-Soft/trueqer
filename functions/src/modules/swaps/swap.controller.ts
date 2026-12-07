@@ -1,7 +1,16 @@
 import { Response, NextFunction } from 'express';
 import { z } from 'zod';
-import { AuthenticatedRequest, AppError } from '../../types/index.js';
+import { AuthenticatedRequest, AppError, SwapStatus } from '../../types/index.js';
 import { swapService } from './swap.service.js';
+
+const SWAP_STATUSES = ['PENDING', 'MATCHED', 'SCHEDULED', 'COMPLETED', 'CANCELLED', 'REJECTED'] as const;
+
+const ListSwapsQuerySchema = z.object({
+  status: z.enum(SWAP_STATUSES).optional(),
+  role: z.enum(['ALL', 'REQUESTER', 'RECEIVER']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
 
 const CreateProposalSchema = z.object({
   target_user_id: z.string().uuid(),
@@ -25,6 +34,43 @@ const ValidateQrSchema = z.object({
 });
 
 export class SwapController {
+  public async listMySwaps(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) {
+        throw new AppError({ code: 'UNAUTHORIZED', message: 'User not authenticated.', statusCode: 401 });
+      }
+
+      const validated = ListSwapsQuerySchema.parse(req.query);
+      const swaps = await swapService.listUserSwaps({
+        userId,
+        status: validated.status as SwapStatus | undefined,
+        role: validated.role,
+        page: validated.page,
+        limit: validated.limit,
+      });
+
+      res.status(200).json(swaps);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  public async getSwapById(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user?.userId;
+      if (!userId) {
+        throw new AppError({ code: 'UNAUTHORIZED', message: 'User not authenticated.', statusCode: 401 });
+      }
+
+      const { swap_id } = req.params;
+      const swap = await swapService.getSwapDetail(swap_id, userId);
+      res.status(200).json(swap);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   public async createProposal(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user?.userId;

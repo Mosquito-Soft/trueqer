@@ -1,13 +1,38 @@
+import { gridDisk, isValidCell, latLngToCell } from 'h3-js';
+
 /**
  * Geospatial privacy and proximity utilities for Trueqer.
  * [REQ-06]: Exact residence coordinates are never stored at rest or exposed publicly.
  */
+
+const DEFAULT_H3_RESOLUTION = 8;
 
 /**
  * Truncates a coordinate (latitude or longitude) to 2 decimal places (~1.1 km precision).
  */
 export function truncateCoordinate(coord: number): number {
   return Math.trunc(coord * 100) / 100;
+}
+
+/**
+ * Converts latitude/longitude into an Uber H3 hexagonal index at neighborhood resolution.
+ */
+export function computeH3Index(
+  latitude: number,
+  longitude: number,
+  resolution: number = DEFAULT_H3_RESOLUTION
+): string {
+  return latLngToCell(latitude, longitude, resolution);
+}
+
+/**
+ * Expands an H3 index into itself and its k-ring neighbors for area discovery.
+ */
+export function getH3SearchRing(h3Index: string, k: number = 1): string[] {
+  if (!isValidCell(h3Index)) {
+    return [h3Index];
+  }
+  return gridDisk(h3Index, k);
 }
 
 /**

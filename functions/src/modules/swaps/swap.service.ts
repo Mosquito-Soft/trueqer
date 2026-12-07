@@ -1,10 +1,193 @@
 import crypto from 'crypto';
 import { executeQuery, withTransaction } from '../../config/database.js';
-import { AppError, SwapDetail, SwapStatus } from '../../types/index.js';
+import {
+  AppError,
+  MessageType,
+  PaginatedResponse,
+  SwapDetail,
+  SwapStatus,
+  SwapSummaryItem,
+} from '../../types/index.js';
 import { TotpService } from '../../utils/totp.js';
 import { calculateHaversineDistanceMeters } from '../../utils/geo.js';
 
+const SWAP_PUBLIC_COLUMNS = `
+  swap_id, requester_id, receiver_id, offered_skill_id, requested_skill_id,
+  status, scheduled_at, completed_at, meeting_location, cancellation_reason,
+  created_at, updated_at
+`;
+
 export class SwapService {
+  private mapSwapSummaryRow(row: any, userId: string): SwapSummaryItem {
+    const isRequester = row.requester_id === userId;
+    return {
+      swap_id: row.swap_id,
+      status: row.status as SwapStatus,
+      my_role: isRequester ? 'REQUESTER' : 'RECEIVER',
+      counterpart: {
+        user_id: row.counterpart_id,
+        display_name: row.counterpart_name,
+        avatar_url: row.counterpart_avatar ?? null,
+        zone_name: row.counterpart_zone ?? null,
+      },
+      offered_skill: {
+        skill_id: row.offered_skill_id,
+        name: row.offered_skill_name,
+        category: row.offered_skill_category,
+      },
+      requested_skill: {
+        skill_id: row.requested_skill_id,
+        name: row.requested_skill_name,
+        category: row.requested_skill_category,
+      },
+      scheduled_at: row.scheduled_at ? new Date(row.scheduled_at).toISOString() : null,
+      completed_at: row.completed_at ? new Date(row.completed_at).toISOString() : null,
+      meeting_location: row.meeting_location ?? null,
+      cancellation_reason: row.cancellation_reason ?? null,
+      last_message: row.last_message_content
+        ? {
+            content: row.last_message_content,
+            message_type: row.last_message_type as MessageType,
+            is_system: Boolean(row.last_message_is_system),
+            created_at: new Date(row.last_message_created_at).toISOString(),
+          }
+        : null,
+      created_at: new Date(row.created_at).toISOString(),
+      updated_at: new Date(row.updated_at).toISOString(),
+    };
+  }
+
+  /**
+   * Lists swaps where the authenticated user is requester or receiver,
+   * enriched with counterpart profile, skill names, and latest message preview.
+   */
+  public async listUserSwaps(params: {
+    userId: string;
+    status?: SwapStatus;
+    role?: 'ALL' | 'REQUESTER' | 'RECEIVER';
+    page: number;
+    limit: number;
+  }): Promise<PaginatedResponse<SwapSummaryItem>> {
+    const { userId, status, role = 'ALL', page, limit } = params;
+    const offset = (page - 1) * limit;
+
+    const conditions: string[] = [];
+    const sqlParams: any[] = [];
+
+    if (role === 'REQUESTER') {
+      conditions.push('sw.requester_id = ?');
+      sqlParams.push(userId);
+    } else if (role === 'RECEIVER') {
+      conditions.push('sw.receiver_id = ?');
+      sqlParams.push(userId);
+    } else {
+      conditions.push('(sw.requester_id = ? OR sw.receiver_id = ?)');
+      sqlParams.push(userId, userId);
+    }
+
+    if (status) {
+      conditions.push('sw.status = ?');
+      sqlParams.push(status);
+    }
+
+    const whereClause = conditions.join(' AND ');
+
+    const countRows: any[] = await executeQuery(
+      `SELECT COUNT(*) AS total FROM swaps sw WHERE ${whereClause}`,
+      sqlParams
+    );
+    const total = countRows[0]?.total || 0;
+
+    const dataSql = `
+      SELECT
+        sw.swap_id, sw.requester_id, sw.receiver_id, sw.status,
+        sw.scheduled_at, sw.completed_at, sw.meeting_location, sw.cancellation_reason,
+        sw.created_at, sw.updated_at,
+        sw.offered_skill_id, os.name AS offered_skill_name, os.category AS offered_skill_category,
+        sw.requested_skill_id, rs.name AS requested_skill_name, rs.category AS requested_skill_category,
+        cu.user_id AS counterpart_id, cu.display_name AS counterpart_name,
+        cu.avatar_url AS counterpart_avatar, cu.zone_name AS counterpart_zone,
+        lm.content AS last_message_content, lm.message_type AS last_message_type,
+        lm.is_system AS last_message_is_system, lm.created_at AS last_message_created_at
+      FROM swaps sw
+      INNER JOIN users cu ON cu.user_id = CASE WHEN sw.requester_id = ? THEN sw.receiver_id ELSE sw.requester_id END
+      INNER JOIN skills os ON os.skill_id = sw.offered_skill_id
+      INNER JOIN skills rs ON rs.skill_id = sw.requested_skill_id
+      LEFT JOIN messages lm ON lm.message_id = (
+        SELECT m.message_id
+        FROM messages m
+        WHERE m.swap_id = sw.swap_id
+        ORDER BY m.created_at DESC
+        LIMIT 1
+      )
+      WHERE ${whereClause}
+      ORDER BY sw.updated_at DESC
+      LIMIT ? OFFSET ?
+    `;
+
+    const rows: any[] = await executeQuery(dataSql, [userId, ...sqlParams, limit, offset]);
+
+    return {
+      data: rows.map((row) => this.mapSwapSummaryRow(row, userId)),
+      pagination: {
+        page,
+        limit,
+        total,
+        total_pages: Math.ceil(total / limit) || 1,
+      },
+    };
+  }
+
+  /**
+   * Retrieves detailed information for a single swap if caller is a participant.
+   */
+  public async getSwapDetail(swapId: string, userId: string): Promise<SwapSummaryItem> {
+    const sql = `
+      SELECT
+        sw.swap_id, sw.requester_id, sw.receiver_id, sw.status,
+        sw.scheduled_at, sw.completed_at, sw.meeting_location, sw.cancellation_reason,
+        sw.created_at, sw.updated_at,
+        sw.offered_skill_id, os.name AS offered_skill_name, os.category AS offered_skill_category,
+        sw.requested_skill_id, rs.name AS requested_skill_name, rs.category AS requested_skill_category,
+        cu.user_id AS counterpart_id, cu.display_name AS counterpart_name,
+        cu.avatar_url AS counterpart_avatar, cu.zone_name AS counterpart_zone,
+        lm.content AS last_message_content, lm.message_type AS last_message_type,
+        lm.is_system AS last_message_is_system, lm.created_at AS last_message_created_at
+      FROM swaps sw
+      INNER JOIN users cu ON cu.user_id = CASE WHEN sw.requester_id = ? THEN sw.receiver_id ELSE sw.requester_id END
+      INNER JOIN skills os ON os.skill_id = sw.offered_skill_id
+      INNER JOIN skills rs ON rs.skill_id = sw.requested_skill_id
+      LEFT JOIN messages lm ON lm.message_id = (
+        SELECT m.message_id
+        FROM messages m
+        WHERE m.swap_id = sw.swap_id
+        ORDER BY m.created_at DESC
+        LIMIT 1
+      )
+      WHERE sw.swap_id = ?
+      LIMIT 1
+    `;
+    const rows: any[] = await executeQuery(sql, [userId, swapId]);
+
+    if (!rows || rows.length === 0) {
+      throw new AppError({
+        code: 'SWAP_NOT_FOUND',
+        message: `Swap with ID '${swapId}' does not exist.`,
+        statusCode: 404,
+      });
+    }
+
+    const row = rows[0];
+    if (row.requester_id !== userId && row.receiver_id !== userId) {
+      throw new AppError({
+        code: 'FORBIDDEN',
+        message: 'You are not a participant in this swap.',
+        statusCode: 403,
+      });
+    }
+
+    return this.mapSwapSummaryRow(row, userId);
+  }
   /**
    * Initiates a new bilateral swap proposal with PENDING status [REQ-07].
    * Also inserts initial guided message (max 300 chars) within the same transaction.
@@ -85,7 +268,7 @@ export class SwapService {
       );
 
       const [rows]: any = await conn.execute(
-        'SELECT * FROM swaps WHERE swap_id = ? LIMIT 1',
+        `SELECT ${SWAP_PUBLIC_COLUMNS} FROM swaps WHERE swap_id = ? LIMIT 1`,
         [swapId]
       );
       return rows[0] as SwapDetail;
@@ -244,7 +427,7 @@ export class SwapService {
       );
 
       const [updatedRows]: any = await conn.execute(
-        'SELECT * FROM swaps WHERE swap_id = ? LIMIT 1',
+        `SELECT ${SWAP_PUBLIC_COLUMNS} FROM swaps WHERE swap_id = ? LIMIT 1`,
         [swapId]
       );
       return updatedRows[0] as SwapDetail;

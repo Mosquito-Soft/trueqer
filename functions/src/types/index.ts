@@ -24,6 +24,13 @@ export interface SkillItem {
   proficiency_level?: ProficiencyLevel;
 }
 
+export interface SkillCatalogItem {
+  skill_id: string;
+  name: string;
+  category: string;
+  description: string | null;
+}
+
 export interface PublicProfileResponse {
   user_id: string;
   basic_info: {
@@ -48,6 +55,56 @@ export interface PublicProfileResponse {
   metadata: {
     joined_at: string;
   };
+}
+
+export interface MyProfileResponse extends PublicProfileResponse {
+  location: {
+    zone_name: string;
+    distance_km: number | null;
+    fuzzy_lat: number | null;
+    fuzzy_lng: number | null;
+    h3_index: string | null;
+  };
+  reputation: {
+    average_score: number;
+    total_reviews: number;
+    total_swaps: number;
+    punctuality_score: number;
+  };
+}
+
+export interface SwapSummaryItem {
+  swap_id: string;
+  status: SwapStatus;
+  my_role: 'REQUESTER' | 'RECEIVER';
+  counterpart: {
+    user_id: string;
+    display_name: string;
+    avatar_url: string | null;
+    zone_name: string | null;
+  };
+  offered_skill: {
+    skill_id: string;
+    name: string;
+    category: string;
+  };
+  requested_skill: {
+    skill_id: string;
+    name: string;
+    category: string;
+  };
+  scheduled_at: string | null;
+  completed_at: string | null;
+  meeting_location: string | null;
+  cancellation_reason: string | null;
+  last_message: {
+    content: string;
+    message_type: MessageType;
+    is_system: boolean;
+    created_at: string;
+  } | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ReviewItem {
