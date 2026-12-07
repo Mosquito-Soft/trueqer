@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "272721830059-u8q0ni88qpf4qdrnkc6c9ab6r3h3mj53.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.trueqer",
+            "certificate_hash": "bb681758d623da83551b626c8d82dc8aa821eb89"
+          }
+        },
+        {
           "client_id": "272721830059-aupp8o9l1tk06qo73mlh1jc6to5040u6.apps.googleusercontent.com",
           "client_type": 3
         }
