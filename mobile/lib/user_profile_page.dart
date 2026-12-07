@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'core/network/api_client.dart';
+import 'core/services/auth_service.dart';
 import 'search_skills.dart';
 
 class UserProfilePage extends StatefulWidget {
@@ -38,9 +40,70 @@ class _UserProfilePageState extends State<UserProfilePage> {
 
   // Function to handle user logout and return to login screen
   Future<void> _handleLogout(BuildContext context) async {
+    try {
+      await AuthService().signOut();
+    } catch (_) {}
     await FirebaseAuth.instance.signOut();
     if (!context.mounted) return;
     Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
+  }
+
+  Future<Map<String, dynamic>?> _loadProfileData() async {
+    final authService = AuthService();
+    if (authService.authToken != null || authService.currentUser != null) {
+      try {
+        final response = await ApiClient().dio.get('/api/v1/users/me');
+        final data = response.data as Map<String, dynamic>;
+        final basicInfo = data['basic_info'] as Map<String, dynamic>? ?? {};
+        final skills = data['skills'] as Map<String, dynamic>? ?? {};
+        final offeredList = (skills['offered'] as List<dynamic>? ?? [])
+            .map((e) => (e as Map<String, dynamic>)['name']?.toString() ?? '')
+            .where((s) => s.isNotEmpty)
+            .join(', ');
+        final desiredList = (skills['desired'] as List<dynamic>? ?? [])
+            .map((e) => (e as Map<String, dynamic>)['name']?.toString() ?? '')
+            .where((s) => s.isNotEmpty)
+            .join(', ');
+        final location = data['location'] as Map<String, dynamic>? ?? {};
+
+        return {
+          'fullName': basicInfo['display_name'] ?? 'Trueqer User',
+          'email': authService.currentUser?['email'] ?? '',
+          'bio': (basicInfo['bio'] as String?)?.isNotEmpty == true
+              ? basicInfo['bio']
+              : 'Tap edit profile to add your bio.',
+          'socialLink': location['zone_name'] ?? 'Neighborhood area',
+          'profileImageUrl': basicInfo['avatar_url'],
+          'skillsToOffer': offeredList.isNotEmpty ? offeredList : 'Not specified',
+          'skillsToLearn': desiredList.isNotEmpty ? desiredList : 'Not specified',
+        };
+      } catch (_) {
+        final user = authService.currentUser;
+        if (user != null) {
+          return {
+            'fullName': user['display_name'] ?? 'Trueqer User',
+            'email': user['email'] ?? '',
+            'bio': 'Tap edit profile to add your bio.',
+            'socialLink': 'Neighborhood area',
+            'profileImageUrl': user['avatar_url'],
+            'skillsToOffer': 'Not specified',
+            'skillsToLearn': 'Not specified',
+          };
+        }
+      }
+    }
+
+    if (currentUser != null) {
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(currentUser!.uid)
+          .get();
+      if (snap.exists) {
+        return snap.data() as Map<String, dynamic>;
+      }
+    }
+
+    return null;
   }
 
   // Function to show Edit Profile Dialog (Bio, Social Link, Profile Image)
@@ -115,19 +178,45 @@ class _UserProfilePageState extends State<UserProfilePage> {
                 foregroundColor: Colors.black,
               ),
               onPressed: () async {
-                if (currentUser != null) {
+                final bioText = bioController.text.trim();
+                final imageText = imageController.text.trim();
+                final socialText = socialController.text.trim();
+
+                if (AuthService().authToken != null) {
+                  try {
+                    await ApiClient().dio.patch(
+                      '/api/v1/users/me',
+                      data: {
+                        'bio': bioText,
+                        if (imageText.isNotEmpty) 'avatar_url': imageText,
+                        if (socialText.isNotEmpty) 'zone_name': socialText,
+                      },
+                    );
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('Failed to update profile: $e'),
+                          backgroundColor: Colors.redAccent,
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                } else if (currentUser != null) {
                   await FirebaseFirestore.instance
                       .collection('users')
                       .doc(currentUser!.uid)
                       .update({
-                    'profileImageUrl': imageController.text.trim(),
-                    'bio': bioController.text.trim(),
-                    'socialLink': socialController.text.trim(),
+                    'profileImageUrl': imageText,
+                    'bio': bioText,
+                    'socialLink': socialText,
                   });
-                  if (!context.mounted) return;
-                  Navigator.pop(context);
-                  setState(() {}); // Refresh UI
                 }
+
+                if (!context.mounted) return;
+                Navigator.pop(context);
+                setState(() {}); // Refresh UI
               },
               child: const Text('Save', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
@@ -171,18 +260,17 @@ class _UserProfilePageState extends State<UserProfilePage> {
           ),
         ],
       ),
-      body: currentUser == null
+      body: (currentUser == null &&
+              AuthService().authToken == null &&
+              AuthService().currentUser == null)
           ? const Center(
               child: Text(
                 'No user logged in.',
                 style: TextStyle(color: Colors.white),
               ),
             )
-          : FutureBuilder<DocumentSnapshot>(
-              future: FirebaseFirestore.instance
-                  .collection('users')
-                  .doc(currentUser!.uid)
-                  .get(),
+          : FutureBuilder<Map<String, dynamic>?>(
+              future: _loadProfileData(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(
@@ -199,19 +287,19 @@ class _UserProfilePageState extends State<UserProfilePage> {
                   );
                 }
 
-                if (!snapshot.hasData || !snapshot.data!.exists) {
+                if (!snapshot.hasData || snapshot.data == null) {
                   return const Center(
                     child: Text(
-                      'User profile data not found in Firestore.',
+                      'User profile data not found.',
                       style: TextStyle(color: Colors.white54),
                     ),
                   );
                 }
 
-                // Extract user data from Firestore document
-                var userData = snapshot.data!.data() as Map<String, dynamic>;
+                // Extract user data from API Gateway or Firestore
+                var userData = snapshot.data!;
                 String fullName = userData['fullName'] ?? 'Trueqer User';
-                String email = userData['email'] ?? currentUser!.email ?? '';
+                String email = userData['email'] ?? currentUser?.email ?? '';
                 String skillsOffer = userData['skillsToOffer'] ?? 'Not specified';
                 String skillsLearn = userData['skillsToLearn'] ?? 'Not specified';
                 String bio = userData['bio'] ?? 'Tap edit profile to add your bio and social link.';
