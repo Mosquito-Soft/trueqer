@@ -8,7 +8,6 @@ Trueqer is a peer-to-peer skill swap platform designed for exchanging knowledge 
 
 The latest Android release APK is built automatically on every push to `main` and published under GitHub Releases:
 
-- **Download APK (Latest Release):** [trueqer-android.apk](https://github.com/Mosquito-Soft/trueqer/releases/latest/download/trueqer-android.apk)
 - **All Releases:** [GitHub Releases](https://github.com/Mosquito-Soft/trueqer/releases)
 
 Minimum supported version: Android 10+. To install from the APK directly, enable installation from unknown sources on your device when prompted.
