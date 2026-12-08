@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'chat_room_page.dart';
+import 'request_page.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
@@ -205,10 +206,15 @@ class _ChatPageState extends State<ChatPage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _navButton(
+            _navButton(
                 icon: Icons.swap_horizontal_circle_outlined, // [R] Request
                 label: 'Request',
-                onTap: () => _comingSoon('Request'),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const RequestPage()),
+                  );
+                },
               ),
               _navButton(
                 icon: Icons.chat_bubble_outline,
@@ -264,12 +270,6 @@ class _ChatPageState extends State<ChatPage> {
           ],
         ),
       ),
-    );
-  }
-
-  void _comingSoon(String title) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$title coming soon!')),
     );
   }
 }

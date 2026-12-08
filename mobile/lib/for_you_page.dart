@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'chat.dart';
+import 'request_page.dart';
  
 class ForYouPage extends StatefulWidget {
   const ForYouPage({super.key});
@@ -369,10 +370,15 @@ class _ForYouPageState extends State<ForYouPage> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _navButton(
+            _navButton(
                 icon: Icons.swap_horizontal_circle_outlined, // [R] Request
                 label: 'Request',
-                onTap: () => _comingSoon('Request'),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const RequestPage()),
+                  );
+                },
               ),
               _navButton(
                 icon: Icons.chat_bubble_outline,
