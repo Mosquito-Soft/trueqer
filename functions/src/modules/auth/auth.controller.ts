@@ -4,9 +4,9 @@ import { authService } from './auth.service.js';
 
 const GoogleAuthSchema = z.object({
   id_token: z.string().min(1, 'Google ID token is required'),
-  display_name: z.string().optional(),
-  email: z.string().email().optional(),
-  avatar_url: z.string().url().optional(),
+  display_name: z.string().nullable().optional(),
+  email: z.string().email().nullable().optional(),
+  avatar_url: z.string().url().nullable().optional(),
 });
 
 export class AuthController {
@@ -16,9 +16,9 @@ export class AuthController {
 
       const result = await authService.authenticateGoogle({
         idToken: validated.id_token,
-        displayNameOverride: validated.display_name,
-        emailOverride: validated.email,
-        avatarUrlOverride: validated.avatar_url,
+        displayNameOverride: validated.display_name ?? undefined,
+        emailOverride: validated.email ?? undefined,
+        avatarUrlOverride: validated.avatar_url ?? undefined,
       });
 
       res.status(200).json(result);

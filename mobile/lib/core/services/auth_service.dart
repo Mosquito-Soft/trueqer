@@ -66,10 +66,19 @@ class AuthService {
             idToken: googleAuth.idToken,
           );
         } on GoogleSignInException catch (e) {
-          if (e.code == GoogleSignInExceptionCode.canceled) {
+          final desc = (e.description ?? '').toLowerCase();
+          final isFailureMessage = desc.contains('reauth') ||
+              desc.contains('failed') ||
+              desc.contains('error') ||
+              desc.contains('developer') ||
+              desc.contains('[16]') ||
+              desc.contains('[10]');
+          if (e.code == GoogleSignInExceptionCode.canceled && !isFailureMessage) {
             return null;
           }
-          rethrow;
+          throw Exception(
+            'Google Sign-In failed (${e.code.name}): ${e.description ?? e.details ?? 'Check SHA-1 / OAuth configuration'}',
+          );
         }
       }
 
@@ -85,15 +94,18 @@ class AuthService {
 
       Map<String, dynamic> data;
       try {
+        final payload = <String, dynamic>{
+          'id_token': idToken,
+          'email': credentials.email,
+          if (credentials.displayName != null)
+            'display_name': credentials.displayName,
+          if (credentials.photoUrl != null) 'avatar_url': credentials.photoUrl,
+        };
+
         // Send OAuth2 credentials to Trueqer API Gateway
         final response = await ApiClient().dio.post(
           '/api/v1/auth/google',
-          data: {
-            'id_token': idToken,
-            'display_name': credentials.displayName,
-            'email': credentials.email,
-            'avatar_url': credentials.photoUrl,
-          },
+          data: payload,
         );
         data = response.data as Map<String, dynamic>;
       } catch (dioError) {
